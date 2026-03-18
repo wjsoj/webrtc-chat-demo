@@ -1,0 +1,12 @@
+{
+  "name": "webrtc-chat-demo",
+  "version": "1.0.0",
+  "description": "WebRTC P2P Text Chat Demo",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.14.2"
+  }
+}

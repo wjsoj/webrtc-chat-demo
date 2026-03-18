@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebRTC 聊天室</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #f5f5f5;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 600px;
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
+      overflow: hidden;
+    }
+
+    .header {
+      background: #4a90d9;
+      color: #fff;
+      padding: 16px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .header h1 {
+      font-size: 18px;
+      font-weight: 500;
+    }
+
+    .status {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    .status.connected {
+      background: #4caf50;
+    }
+
+    .status.connecting {
+      background: #ff9800;
+    }
+
+    .status.disconnected {
+      background: #9e9e9e;
+    }
+
+    .join-screen {
+      padding: 30px 20px;
+      text-align: center;
+    }
+
+    .join-screen h2 {
+      margin-bottom: 20px;
+      color: #333;
+      font-weight: 500;
+    }
+
+    .join-screen input {
+      width: 100%;
+      padding: 12px 16px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      font-size: 16px;
+      margin-bottom: 16px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .join-screen input:focus {
+      border-color: #4a90d9;
+    }
+
+    .join-screen button {
+      width: 100%;
+      padding: 12px;
+      background: #4a90d9;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .join-screen button:hover {
+      background: #357abd;
+    }
+
+    .chat-screen {
+      display: none;
+      flex-direction: column;
+      height: 500px;
+    }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      background: #f9f9f9;
+    }
+
+    .message {
+      margin-bottom: 12px;
+      max-width: 80%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      word-break: break-word;
+      line-height: 1.4;
+    }
+
+    .message.sent {
+      margin-left: auto;
+      background: #4a90d9;
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+
+    .message.received {
+      background: #e0e0e0;
+      color: #333;
+      border-bottom-left-radius: 4px;
+    }
+
+    .message .time {
+      font-size: 10px;
+      opacity: 0.7;
+      margin-top: 4px;
+    }
+
+    .input-area {
+      display: flex;
+      padding: 12px;
+      background: #fff;
+      border-top: 1px solid #eee;
+    }
+
+    .input-area input {
+      flex: 1;
+      padding: 10px 14px;
+      border: 1px solid #ddd;
+      border-radius: 20px;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .input-area input:focus {
+      border-color: #4a90d9;
+    }
+
+    .input-area button {
+      margin-left: 10px;
+      padding: 10px 20px;
+      background: #4a90d9;
+      color: #fff;
+      border: none;
+      border-radius: 20px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .input-area button:hover {
+      background: #357abd;
+    }
+
+    .input-area button:disabled {
+      background: #ccc;
+      cursor: not-allowed;
+    }
+
+    .error-msg {
+      color: #f44336;
+      margin-top: 10px;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>WebRTC 聊天室</h1>
+      <span id="status" class="status disconnected">未连接</span>
+    </div>
+
+    <div id="joinScreen" class="join-screen">
+      <h2>加入房间</h2>
+      <input type="text" id="roomId" placeholder="输入房间 ID" />
+      <button id="joinBtn">创建/加入房间</button>
+      <p id="errorMsg" class="error-msg"></p>
+    </div>
+
+    <div id="chatScreen" class="chat-screen">
+      <div id="messages" class="messages"></div>
+      <div class="input-area">
+        <input type="text" id="messageInput" placeholder="输入消息..." />
+        <button id="sendBtn" disabled>发送</button>
+        <button id="infoBtn" style="margin-left: 8px; padding: 10px 16px; background: #666; color: #fff; border: none; border-radius: 20px; cursor: pointer; font-size: 12px;">ℹ️</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="infoModal" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center;">
+    <div style="background: #fff; padding: 24px; border-radius: 12px; max-width: 400px; width: 90%;">
+      <h3 style="margin: 0 0 16px 0; color: #333;">连接信息</h3>
+      <div id="connectionInfo" style="font-size: 14px; line-height: 1.6; color: #666;"></div>
+      <button id="closeInfoBtn" style="margin-top: 16px; width: 100%; padding: 10px; background: #4a90d9; color: #fff; border: none; border-radius: 8px; cursor: pointer;">关闭</button>
+    </div>
+  </div>
+
+  <script>
+    const config = {
+      iceServers: [
+        { urls: 'stun:stun.wjsphy.top:3478' },
+        {
+          urls: 'turn:stun.wjsphy.top:3478',
+          username: 'guest',
+          credential: 'guest'
+        }
+      ],
+      iceCandidatePoolSize: 10
+    };
+
+    let ws = null;
+    let peerConnection = null;
+    let dataChannel = null;
+    let roomId = null;
+    let role = null;
+    let isConnected = false;
+    let connectionTimeout = null;
+    let connectionType = 'unknown';
+
+    const statusEl = document.getElementById('status');
+    const joinScreen = document.getElementById('joinScreen');
+    const chatScreen = document.getElementById('chatScreen');
+    const roomIdInput = document.getElementById('roomId');
+    const joinBtn = document.getElementById('joinBtn');
+    const messagesEl = document.getElementById('messages');
+    const messageInput = document.getElementById('messageInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const errorMsg = document.getElementById('errorMsg');
+    const infoBtn = document.getElementById('infoBtn');
+    const infoModal = document.getElementById('infoModal');
+    const closeInfoBtn = document.getElementById('closeInfoBtn');
+    const connectionInfo = document.getElementById('connectionInfo');
+
+    function updateStatus(status, text) {
+      statusEl.className = 'status ' + status;
+      statusEl.textContent = text;
+    }
+
+    function showError(msg) {
+      errorMsg.textContent = msg;
+      setTimeout(() => errorMsg.textContent = '', 3000);
+    }
+
+    function createPeerConnection() {
+      peerConnection = new RTCPeerConnection(config);
+
+      // 设置连接超时（30秒）
+      connectionTimeout = setTimeout(() => {
+        if (peerConnection.connectionState !== 'connected') {
+          console.log('Connection timeout, may need TURN server');
+          updateStatus('connecting', '连接中... (尝试 TURN)');
+        }
+      }, 30000);
+
+      peerConnection.onicecandidate = (event) => {
+        if (event.candidate) {
+          console.log('ICE candidate:', event.candidate.type, event.candidate.protocol);
+          ws.send(JSON.stringify({
+            type: 'ice-candidate',
+            roomId: roomId,
+            candidate: event.candidate
+          }));
+        }
+      };
+
+      peerConnection.onconnectionstatechange = () => {
+        console.log('Connection state:', peerConnection.connectionState);
+        switch (peerConnection.connectionState) {
+          case 'connected':
+            clearTimeout(connectionTimeout);
+            isConnected = true;
+            detectConnectionType();
+            sendBtn.disabled = false;
+            joinScreen.style.display = 'none';
+            chatScreen.style.display = 'flex';
+            break;
+          case 'disconnected':
+          case 'failed':
+            clearTimeout(connectionTimeout);
+            isConnected = false;
+            updateStatus('disconnected', '连接断开');
+            sendBtn.disabled = true;
+            break;
+          case 'connecting':
+            updateStatus('connecting', '连接中...');
+            break;
+        }
+      };
+
+      if (role === 'offer') {
+        dataChannel = peerConnection.createDataChannel('chat');
+        setupDataChannel();
+        // 等待 peer-joined 通知后再发 offer
+      } else {
+        peerConnection.ondatachannel = (event) => {
+          dataChannel = event.channel;
+          setupDataChannel();
+        };
+      }
+    }
+
+    async function detectConnectionType() {
+      try {
+        const stats = await peerConnection.getStats();
+        stats.forEach(report => {
+          if (report.type === 'candidate-pair' && report.state === 'succeeded') {
+            stats.forEach(r => {
+              if (r.id === report.localCandidateId) {
+                connectionType = r.candidateType;
+                console.log('Connection type:', connectionType);
+                let statusText = '已连接';
+                if (connectionType === 'host') {
+                  statusText += ' (局域网)';
+                } else if (connectionType === 'srflx') {
+                  statusText += ' (STUN-P2P)';
+                } else if (connectionType === 'relay') {
+                  statusText += ' (TURN中继)';
+                }
+                updateStatus('connected', statusText);
+              }
+            });
+          }
+        });
+      } catch (e) {
+        console.error('Failed to detect connection type:', e);
+        updateStatus('connected', '已连接');
+      }
+    }
+
+    function setupDataChannel() {
+      dataChannel.onopen = () => {
+        console.log('Data channel opened');
+      };
+
+      dataChannel.onmessage = (event) => {
+        const message = event.data;
+        addMessage(message, 'received');
+      };
+
+      dataChannel.onclose = () => {
+        console.log('Data channel closed');
+      };
+    }
+
+    function addMessage(text, type) {
+      const div = document.createElement('div');
+      div.className = 'message ' + type;
+      const content = document.createElement('span');
+      content.textContent = text;
+      const time = document.createElement('div');
+      time.className = 'time';
+      time.textContent = new Date().toLocaleTimeString();
+      div.appendChild(content);
+      div.appendChild(time);
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    function connectWebSocket() {
+      const wsUrl = 'ws://' + window.location.host;
+      ws = new WebSocket(wsUrl);
+
+      ws.onopen = () => {
+        console.log('WebSocket connected');
+        updateStatus('connecting', '连接中...');
+
+        ws.send(JSON.stringify({
+          type: 'join',
+          roomId: roomId
+        }));
+      };
+
+      ws.onmessage = async (event) => {
+        const data = JSON.parse(event.data);
+
+        switch (data.type) {
+          case 'role':
+            role = data.role;
+            console.log('My role:', role);
+            createPeerConnection();
+            break;
+
+          case 'peer-joined':
+            // 对方已加入，Offer 方主动发送 offer
+            if (role === 'offer' && peerConnection) {
+              console.log('Peer joined, creating offer...');
+              peerConnection.createOffer().then(offer => {
+                peerConnection.setLocalDescription(offer);
+                ws.send(JSON.stringify({
+                  type: 'offer',
+                  roomId: roomId,
+                  sdp: offer
+                }));
+              });
+            }
+            break;
+
+          case 'offer':
+            console.log('Received offer');
+            await peerConnection.setRemoteDescription(data.sdp);
+            const answer = await peerConnection.createAnswer();
+            peerConnection.setLocalDescription(answer);
+            ws.send(JSON.stringify({
+              type: 'answer',
+              roomId: roomId,
+              sdp: answer
+            }));
+            break;
+
+          case 'answer':
+            console.log('Received answer');
+            await peerConnection.setRemoteDescription(data.sdp);
+            break;
+
+          case 'ice-candidate':
+            if (data.candidate) {
+              await peerConnection.addIceCandidate(data.candidate);
+            }
+            break;
+
+          case 'peer-left':
+            addMessage('对方已离开房间', 'received');
+            isConnected = false;
+            updateStatus('disconnected', '对方已离开');
+            sendBtn.disabled = true;
+            break;
+
+          case 'error':
+            showError(data.message);
+            break;
+        }
+      };
+
+      ws.onclose = () => {
+        console.log('WebSocket closed');
+        updateStatus('disconnected', '连接断开');
+      };
+
+      ws.onerror = (err) => {
+        console.error('WebSocket error:', err);
+        showError('连接失败');
+      };
+    }
+
+    joinBtn.addEventListener('click', () => {
+      const room = roomIdInput.value.trim();
+      if (!room) {
+        showError('请输入房间 ID');
+        return;
+      }
+      roomId = room;
+      connectWebSocket();
+    });
+
+    roomIdInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') {
+        joinBtn.click();
+      }
+    });
+
+    sendBtn.addEventListener('click', () => {
+      const text = messageInput.value.trim();
+      if (text && dataChannel && dataChannel.readyState === 'open') {
+        dataChannel.send(text);
+        addMessage(text, 'sent');
+        messageInput.value = '';
+      }
+    });
+
+    messageInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') {
+        sendBtn.click();
+      }
+    });
+
+    infoBtn.addEventListener('click', async () => {
+      if (!peerConnection) {
+        connectionInfo.innerHTML = '<p>未建立连接</p>';
+        infoModal.style.display = 'flex';
+        return;
+      }
+
+      try {
+        const stats = await peerConnection.getStats();
+        let localCandidates = [];
+        let remoteCandidates = [];
+        let activePair = null;
+
+        stats.forEach(report => {
+          if (report.type === 'local-candidate') {
+            localCandidates.push({
+              type: report.candidateType,
+              protocol: report.protocol,
+              address: report.address,
+              port: report.port
+            });
+          }
+          if (report.type === 'remote-candidate') {
+            remoteCandidates.push({
+              type: report.candidateType,
+              protocol: report.protocol,
+              address: report.address,
+              port: report.port
+            });
+          }
+          if (report.type === 'candidate-pair' && report.state === 'succeeded') {
+            activePair = report;
+          }
+        });
+
+        let html = '<div style="margin-bottom: 12px;"><strong>连接状态:</strong> ' + peerConnection.connectionState + '</div>';
+
+        if (activePair) {
+          stats.forEach(r => {
+            if (r.id === activePair.localCandidateId) {
+              const typeMap = {
+                'host': '局域网直连',
+                'srflx': 'STUN (P2P)',
+                'relay': 'TURN 中继'
+              };
+              html += '<div style="margin-bottom: 12px;"><strong>连接类型:</strong> ' + (typeMap[r.candidateType] || r.candidateType) + '</div>';
+              html += '<div style="margin-bottom: 12px;"><strong>协议:</strong> ' + r.protocol.toUpperCase() + '</div>';
+            }
+          });
+        }
+
+        html += '<div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid #eee;"><strong>本地候选:</strong></div>';
+        localCandidates.forEach(c => {
+          html += '<div style="font-size: 12px; margin: 4px 0; color: #888;">' + c.type + ' - ' + c.protocol + '://' + c.address + ':' + c.port + '</div>';
+        });
+
+        html += '<div style="margin-top: 12px;"><strong>远程候选:</strong></div>';
+        remoteCandidates.forEach(c => {
+          html += '<div style="font-size: 12px; margin: 4px 0; color: #888;">' + c.type + ' - ' + c.protocol + '://' + c.address + ':' + c.port + '</div>';
+        });
+
+        connectionInfo.innerHTML = html;
+      } catch (e) {
+        connectionInfo.innerHTML = '<p>获取连接信息失败: ' + e.message + '</p>';
+      }
+
+      infoModal.style.display = 'flex';
+    });
+
+    closeInfoBtn.addEventListener('click', () => {
+      infoModal.style.display = 'none';
+    });
+
+    infoModal.addEventListener('click', (e) => {
+      if (e.target === infoModal) {
+        infoModal.style.display = 'none';
+      }
+    });
+  </script>
+</body>
+</html>
